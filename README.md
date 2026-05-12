@@ -36,6 +36,14 @@ GPU가 있는 Windows PC에서는 `data\captures`에 영상을 넣은 뒤 아래
 PowerShell -ExecutionPolicy Bypass -File .\scripts\run_latest_capture.ps1
 ```
 
+Windows에서 `python` 또는 `py` 명령이 없다면 먼저 Python 3.11+를 설치합니다.
+
+```powershell
+winget install -e --id Python.Python.3.11
+```
+
+설치 후 터미널을 새로 열고 다시 실행합니다.
+
 CUDA 버전이 다르면 PyTorch index URL을 바꿔 실행합니다.
 
 ```powershell

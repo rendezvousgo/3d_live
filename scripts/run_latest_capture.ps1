@@ -22,11 +22,50 @@ function Resolve-RepoPath([string]$Path) {
     return Join-Path (Get-Location).Path $Path
 }
 
+function Get-SystemPythonCommand {
+    $python = Get-Command python -ErrorAction SilentlyContinue
+    if ($null -ne $python) {
+        return @($python.Source)
+    }
+
+    $py = Get-Command py -ErrorAction SilentlyContinue
+    if ($null -ne $py) {
+        return @($py.Source, "-3")
+    }
+
+    throw @"
+Python was not found.
+
+Install Python 3.11+ first, then run this script again.
+
+Recommended install command:
+  winget install -e --id Python.Python.3.11
+
+After install, close this terminal, open a new one, then run:
+  cd $((Get-Location).Path)
+  PowerShell -ExecutionPolicy Bypass -File .\scripts\run_latest_capture.ps1
+"@
+}
+
+function Invoke-SystemPython([string[]]$Arguments) {
+    $cmd = Get-SystemPythonCommand
+    $exe = $cmd[0]
+    $prefix = @()
+    if ($cmd.Count -gt 1) {
+        $prefix = $cmd[1..($cmd.Count - 1)]
+    }
+    & $exe @prefix @Arguments
+}
+
 $venvPython = Join-Path (Get-Location).Path ".venv\Scripts\python.exe"
 
 if (-not (Test-Path $venvPython)) {
     Write-Host "[PathFree] Creating .venv"
-    python -m venv .venv
+    Invoke-SystemPython @("-m", "venv", ".venv")
+}
+
+if (-not (Test-Path $venvPython)) {
+    throw "Failed to create .venv. Check that Python 3.11+ and the venv module are installed."
 }
 
 if (-not $SkipInstall) {

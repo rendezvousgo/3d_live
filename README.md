@@ -30,6 +30,12 @@ GPU가 있는 Windows PC에서는 `data\captures`에 영상을 넣은 뒤 아래
 .\scripts\run_latest_capture.ps1
 ```
 
+이 저장소에는 테스트용 샘플 영상 `data\captures\KakaoTalk_20260512_142224547.mp4`가 포함되어 있습니다. 따라서 GPU PC에서는 clone 후 바로 아래 명령만 실행해도 해당 영상 기반 3DGS와 `viewer.html`이 생성됩니다.
+
+```powershell
+PowerShell -ExecutionPolicy Bypass -File .\scripts\run_latest_capture.ps1
+```
+
 CUDA 버전이 다르면 PyTorch index URL을 바꿔 실행합니다.
 
 ```powershell

@@ -22,7 +22,11 @@ class CapturePipeline:
         out = Path(output_dir)
         out.mkdir(parents=True, exist_ok=True)
 
+        print("[1/5] Loading frames...")
         frames = iter_frames(source_path, config.max_frames, config.frame_stride, config.max_image_side)
+        print(f"      Loaded {len(frames)} frame(s)")
+
+        print("[2/5] Applying privacy filter...")
         privacy = PrivacyFilter(enabled=config.privacy_filter)
         frames = privacy.apply(frames)
 
@@ -30,9 +34,14 @@ class CapturePipeline:
         for frame in frames[: min(len(frames), 8)]:
             write_ppm(preview_dir / f"frame_{frame.index:04d}.ppm", frame.image)
 
+        print("[3/5] Estimating initial camera poses...")
         poses = estimate_camera_poses(frames)
+        print(f"[4/5] Building Gaussian Splatting scene with {self.backend.__class__.__name__}...")
         backend_workspace = out / "backend_workspace"
         cloud = self.backend.build(frames, poses, config, backend_workspace)
+        print(f"      Built {len(cloud)} Gaussian splat(s)")
+
+        print("[5/5] Writing outputs...")
         features = infer_accessibility_features(frames, config.device_profile)
 
         ply_path = out / "scene_gaussians.ply"

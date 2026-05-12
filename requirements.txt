@@ -10,4 +10,5 @@ numpy==2.4.4
 opencv-python==4.13.0.92
 sympy==1.14.0
 torch==2.11.0+cpu
+tqdm==4.67.1
 typing_extensions==4.15.0

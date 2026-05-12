@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+import sys
 
 import numpy as np
 import torch
 import torch.nn.functional as F
+from tqdm.auto import tqdm
 
 from .opencv_sfm_backend import OpenCvSfMGaussianBackend
 from .reconstruction import estimate_camera_poses
@@ -41,13 +43,17 @@ class TorchGaussianSplattingBackend(GaussianBackend):
         config: PipelineConfig,
         workspace: Path | None = None,
     ) -> GaussianCloud:
+        print("      [GS] Initializing Gaussian primitives...")
         init_cloud = self._initialize_cloud(frames, poses, config, workspace)
         train_frames = _prepare_training_frames(frames, self.render_side)
         train_poses = estimate_camera_poses(train_frames)
 
         device = torch.device(self.device)
+        print(f"      [GS] Device: {device}")
         max_train_splats = min(len(init_cloud), config.max_splats, 20_000)
         init_cloud = _cap_cloud(init_cloud, max_train_splats)
+        print(f"      [GS] Training splats: {len(init_cloud)}")
+        print(f"      [GS] Training frames: {len(train_frames)}, render side: {self.render_side}, steps: {self.train_steps}")
 
         xyz = torch.nn.Parameter(torch.tensor(init_cloud.xyz, dtype=torch.float32, device=device))
         color_logits = torch.nn.Parameter(_inverse_sigmoid(torch.tensor(init_cloud.rgb, dtype=torch.float32, device=device)))
@@ -59,7 +65,14 @@ class TorchGaussianSplattingBackend(GaussianBackend):
         targets = [torch.tensor(frame.image, dtype=torch.float32, device=device) / 255.0 for frame in train_frames]
         optimizer = torch.optim.Adam([xyz, color_logits, opacity_logits, log_scale], lr=self.learning_rate)
 
-        for step in range(max(1, self.train_steps)):
+        progress = tqdm(
+            range(max(1, self.train_steps)),
+            desc="      [GS] Optimizing",
+            unit="step",
+            dynamic_ncols=True,
+            file=sys.stdout,
+        )
+        for step in progress:
             frame_idx = step % len(train_frames)
             pose = train_poses[frame_idx]
             target = targets[frame_idx]
@@ -80,6 +93,11 @@ class TorchGaussianSplattingBackend(GaussianBackend):
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
             optimizer.step()
+            if step == 0 or (step + 1) % 10 == 0 or step + 1 == self.train_steps:
+                progress.set_postfix(
+                    loss=f"{float(loss.detach().cpu()):.5f}",
+                    rgb=f"{float(loss_rgb.detach().cpu()):.5f}",
+                )
 
         with torch.no_grad():
             rgb = torch.sigmoid(color_logits).detach().cpu().numpy().astype(np.float32)

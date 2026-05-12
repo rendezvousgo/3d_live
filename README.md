@@ -24,6 +24,18 @@ OpenCV 없이도 `.ppm`, `.pgm`, `.npy` 프레임 폴더는 처리할 수 있습
 
 ## 실행
 
+GPU가 있는 Windows PC에서는 `data\captures`에 영상을 넣은 뒤 아래 스크립트를 실행하면 최신 영상 하나를 자동으로 골라 3DGS를 생성합니다.
+
+```powershell
+.\scripts\run_latest_capture.ps1
+```
+
+CUDA 버전이 다르면 PyTorch index URL을 바꿔 실행합니다.
+
+```powershell
+.\scripts\run_latest_capture.ps1 -TorchIndexUrl "https://download.pytorch.org/whl/cu124"
+```
+
 ```powershell
 pathfree-gs .\capture.mp4 --output .\runs\capture --max-frames 48 --frame-stride 8
 ```

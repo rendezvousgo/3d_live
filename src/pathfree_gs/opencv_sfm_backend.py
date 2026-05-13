@@ -159,9 +159,12 @@ def _triangulate_pair(intrinsics, rel_r, rel_t, pts1, pts2):
     proj1 = intrinsics @ np.hstack([np.eye(3), np.zeros((3, 1))])
     proj2 = intrinsics @ np.hstack([rel_r, rel_t])
     homogeneous = cv2.triangulatePoints(proj1, proj2, pts1.T, pts2.T)
-    points = (homogeneous[:3] / np.maximum(homogeneous[3:], 1e-8)).T
+    w = homogeneous[3:]
+    safe_w = np.where(np.abs(w) < 1e-8, np.sign(w) * 1e-8 + (w == 0), w)
+    points = (homogeneous[:3] / safe_w).T
 
-    projected = cv2.projectPoints(points, rel_r, rel_t, intrinsics, None)[0].reshape(-1, 2)
+    rvec, _ = cv2.Rodrigues(rel_r)
+    projected = cv2.projectPoints(points, rvec, rel_t, intrinsics, None)[0].reshape(-1, 2)
     error = np.linalg.norm(projected - pts2, axis=1)
     return points, error
 

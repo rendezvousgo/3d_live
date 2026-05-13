@@ -1,152 +1,110 @@
 # Current Status - PathFree 3DGS MVP
 
-## 현재 저장소 상태
+## 결정 (2026-05-14)
 
-GitHub:
+자체 `torch-gs` 3DGS 백엔드는 운영 품질에 도달하지 못한다는 것을 검증으로 확인했다. nerfstudio `splatfacto` 에 학습 위임하기로 결정했다.
 
-```text
-https://github.com/tmdrb0130/gs_test.git
-```
+## 현재 아키텍처
 
-최근 주요 커밋:
+PathFree 가 직접 담당:
 
-- `097496a add pathfree gaussian splatting mvp`
-- `26e0e77 add latest capture runner script`
-- `7063619 add sample capture video`
-- `0dc6a5d support py launcher in runner`
-- `891a09b show gaussian training progress`
-- `a0a0fe2 add nerfstudio splatfacto runner`
+- 영상/이미지 프레임 추출 (`image_io.py`)
+- best-effort 얼굴 블러 (`privacy.py`)
+- 경사로 / 단차 / 이동 가능 바닥면 후보 추출 (`accessibility.py`)
+- 매니페스트 + 사람이 읽는 리포트 (`pipeline.py`)
+- 검수용 self-contained 점운 뷰어 (`viewer.py`)
 
-## 포함된 데이터
+3DGS 학습은 외부 위임:
 
-샘플 영상이 GitHub에 포함되어 있다.
+- `splatfacto_backend.py` 가 `ns-process-data images` → `ns-train splatfacto` → `ns-export gaussian-splat` 호출
+- 결과 PLY 를 `GaussianCloud` 로 로드해서 기존 파이프라인에 합류
 
-```text
-data/captures/KakaoTalk_20260512_142224547.mp4
-```
+레거시 백엔드 (`torch-gs`, `opencv-sfm`, `colmap`, `heuristic`) 는 CLI 옵션으로 유지되지만 운영용이 아니며 데모/구조 검증 용도다.
 
-`.venv`, `runs`, `egg-info`는 GitHub에 올리지 않는다.
+## 검증된 데이터
 
-## 현재 구현 기능
+| 영상 | 위치 | 용도 |
+|---|---|---|
+| KakaoTalk 학교 복도 30s | `data/captures/KakaoTalk_20260512_142224547.mp4` | 1차 캡처 샘플. SfM 부적합 구간(흰 벽) 포함 |
+| Pexels 드론 오비트 15s | `data/captures/samples/drone_orbit_4160273.mp4` | SfM 호환성 검증용 (Pexels 무료) |
 
-- 영상 입력.
-- 프레임 추출.
-- 개인정보 blur hook.
-- Gaussian primitive 초기화.
-- PyTorch 기반 MVP Gaussian Splatting 최적화.
-- graphdeco 계열 PLY 필드 export.
-- 접근성 후보 JSON 생성.
-- self-contained HTML viewer 생성.
-- PowerShell 자동 실행 스크립트.
-- WSL/Nerfstudio Splatfacto 실행 스크립트.
+## 검증된 동작
 
-## 검증된 명령
+레거시 백엔드:
 
-로컬 테스트:
+- `opencv-sfm` 의 `_triangulate_pair` 버그를 한 번 수정한 뒤 드론 오비트 영상에서 25,170 splats 초기화 성공
+- `torch-gs` 에 학습 가능한 quaternion 회전 + 3축 scale 추가로 등방성 공 → 이방성 splat 으로 전환
 
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-```
+이 두 개선으로도 splatfacto 수준 품질엔 도달하지 못한다. 정상품질에 필요한 densification / SH degree>0 / 검증된 라스터라이저 / 7K+ iter 가 빠져 있고, 이걸 자체로 작성하면 사실상 splatfacto 를 재구현하는 비용이라 외부 위임이 합리적이다.
 
-GPU WSL 빠른 실행:
+## GPU 요구사항
 
-```bash
-python -m pathfree_gs data/captures/KakaoTalk_20260512_142224547.mp4 --output runs/wsl_capture_fast --backend torch-gs --max-frames 40 --frame-stride 12 --max-image-side 720 --splat-sample-stride 24 --max-splats 2000 --gs-steps 100 --gs-render-side 128
-```
+| 등급 | VRAM | 예시 GPU |
+|---|---|---|
+| 최소 | 6GB | GTX 1060/1660Ti |
+| 권장 | 8~12GB | RTX 3060 12GB, 4060 Ti, 4070 |
+| 편함 | 16~24GB | RTX 4080/4090/5080 |
 
-결과:
-
-- CUDA 사용 확인.
-- 2000 splats 생성.
-- `viewer.html` 생성.
-
-## 현재 품질 판단
-
-내장 `torch-gs` 결과는 사용자가 원하는 품질에 미달한다.
-
-사용자가 원하는 목표:
-
-- YouTube Gaussian Splatting 예시 수준.
-- 사람이 실내 공간을 알아볼 수 있는 정도의 재구성.
-- 둘러보거나 돌아다니는 경험.
-
-현재 MVP 결과:
-
-- splats가 뭉쳐 보임.
-- 실내 공간 구조를 알아보기 어려움.
-- graphdeco/nerfstudio 수준과 거리가 있음.
-
-## 중요한 판단
-
-내장 `torch-gs`를 더 오래 돌리는 것만으로는 목표 품질을 달성하기 어렵다.
-
-필요한 전환:
-
-1. Nerfstudio `splatfacto` 또는 graphdeco 원본 3DGS 파이프라인 사용.
-2. `ns-process-data video` 또는 COLMAP으로 camera pose 생성.
-3. CUDA rasterizer 기반 학습.
-4. 필요하면 더 좋은 입력 영상 재촬영.
+**RTX 50 시리즈 (Blackwell, sm_120) 는 CUDA 12.8 + torch cu128 빌드 필수.** 옛 가이드에서 사용하던 `torch 2.1.2 + cu118` 은 5080 에서 작동하지 않는다.
 
 ## 다음 작업
 
-### P0 - Nerfstudio 환경 구성
+### P0 - Nerfstudio 환경 설치
 
-WSL GPU PC에서 Nerfstudio 환경을 설치한다.
-
-권장 경로:
+WSL GPU PC 에서 한 번:
 
 ```bash
-conda create --name nerfstudio -y python=3.8
+conda create --name nerfstudio -y python=3.10
 conda activate nerfstudio
-python -m pip install --upgrade pip
-pip install torch==2.1.2+cu118 torchvision==0.16.2+cu118 --extra-index-url https://download.pytorch.org/whl/cu118
-conda install -c "nvidia/label/cuda-11.8.0" cuda-toolkit
-pip install ninja git+https://github.com/NVlabs/tiny-cuda-nn/#subdirectory=bindings/torch
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
 pip install nerfstudio
 ns-install-cli
-sudo apt update
-sudo apt install -y colmap ffmpeg
+sudo apt update && sudo apt install -y colmap ffmpeg
+pip install -e .
 ```
 
-설치 후:
+확인:
 
 ```bash
-bash scripts/run_nerfstudio_splatfacto_wsl.sh
+python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+ns-train --help
 ```
 
-### P1 - COLMAP 처리 확인
+### P1 - 드론 오비트로 splatfacto 동작 검증
 
-`ns-process-data video` 단계에서 다음을 확인한다.
+```bash
+python -m pathfree_gs data/captures/samples/drone_orbit_4160273.mp4 \
+  --output runs/orbit_splatfacto \
+  --backend splatfacto \
+  --ns-max-iterations 7000
+```
 
-- camera pose가 충분히 많이 생성되는지.
-- `data/nerfstudio/kakao_splatfacto/transforms.json` 또는 COLMAP 산출물이 생성되는지.
-- COLMAP이 실패하면 영상이 품질 기준을 충족하지 못한 것이다.
+기대값: `runs/orbit_splatfacto/scene_gaussians.ply` 가 graphdeco 호환 binary PLY 로 저장되고, `viewer.html` 에서 폐건물 점운이 보인다. RTX 5080 기준 5~8분.
 
-### P2 - 촬영 가이드 보완
+### P2 - 본인 사무실 영상 재촬영
 
-고품질 목표를 위해 새 영상 촬영이 필요할 수 있다.
+촬영 가이드 (README 의 “영상 촬영 가이드” 절):
 
-촬영 기준:
+- 한 공간만 30~60초
+- 가로
+- 천천히 걸으며 (제자리 회전 X)
+- 같은 물체 여러 각도
+- 흰 벽 / 유리 / 광택 회피
 
-- 30~60초.
-- 한 공간을 천천히 이동하며 촬영.
-- 제자리 360도 회전만 하지 말 것.
-- 같은 물체가 여러 각도에서 겹치게 보이게 할 것.
-- 무늬 없는 흰 벽, 유리, 반사, 빠른 팬, 모션블러 피할 것.
-- 가능하면 복도/문/코너/바닥 패턴처럼 feature가 있는 영역 포함.
+### P3 - 접근성 메타데이터 운영 품질 끌어올리기
 
-### P3 - 결과 viewer/export
+현재 `accessibility.py` 의 임계값은 매직 넘버다. 다음 작업 후보:
 
-Nerfstudio 학습 후:
+- 휠체어/시각장애 시점 데이터 (AI-Hub 베리어프리존, 인도보행 영상 등) 로 단차/경사로 검출기 재학습
+- ARCore / ARKit 실측값과 splatfacto 점운 사이 정합
 
-- Nerfstudio viewer URL 확인.
-- 필요하면 `ns-export gaussian-splat` 또는 호환 export 명령으로 `.ply` 생성.
-- PathFree 접근성 JSON과 매핑하는 후처리 검토.
+## 위험
 
-## 위험/한계
+- WSL2 + Blackwell GPU 조합은 비교적 새 셋업이라 드라이버 호환 이슈가 날 수 있다. `nvidia-smi` 가 WSL 안에서 GPU 를 보여주는지 먼저 확인.
+- COLMAP 이 실패하면 `ns-train splatfacto` 도 실패한다. 영상 품질이 1차 디버그 포인트.
+- `ns-export gaussian-splat` 의 PLY 포맷이 nerfstudio 버전에 따라 약간씩 다를 수 있다. `splatfacto_backend._load_splatfacto_ply` 는 graphdeco 표준만 가정.
 
-- WSL에서 Nerfstudio 설치는 CUDA/tiny-cuda-nn 빌드 이슈가 날 수 있다.
-- Windows native Nerfstudio는 공식 문서상 Linux보다 취약하다.
-- RGB 영상만으로는 RGB-D/Record3D/SplaTAM 계열보다 tracking이 어려울 수 있다.
-- 현재 영상이 COLMAP에 부적합하면 재촬영이 필요하다.
+## 안 하기로 한 것
 
+- 자체 3DGS 학습 코드 (`torch_gs_backend.py`) 의 densification / SH / proper rasterizer 직접 구현. 사실상 splatfacto 재구현이라 가치 없음.
+- `gsplat` 라이브러리만 직접 통합. CUDA 필수라 의존성은 동일한데, 그러면 차라리 검증된 splatfacto 가 합리적.

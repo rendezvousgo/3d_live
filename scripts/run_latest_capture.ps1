@@ -102,14 +102,11 @@ Write-Host "[PathFree] Output: $outputDir"
 
 & $venvPython -m pathfree_gs $video.FullName `
     --output $outputDir `
-    --backend torch-gs `
+    --backend splatfacto `
     --max-frames $MaxFrames `
     --frame-stride $FrameStride `
     --max-image-side $MaxImageSide `
-    --splat-sample-stride $SplatSampleStride `
-    --max-splats $MaxSplats `
-    --gs-steps $GsSteps `
-    --gs-render-side $GsRenderSide
+    --ns-max-iterations 7000
 
 $viewer = Join-Path $outputDir "viewer.html"
 Write-Host ""

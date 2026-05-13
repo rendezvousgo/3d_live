@@ -7,6 +7,7 @@ from .colmap_backend import ColmapGaussianBackend
 from .opencv_sfm_backend import OpenCvSfMGaussianBackend
 from .pipeline import CapturePipeline
 from .splat import HeuristicGaussianBackend
+from .splatfacto_backend import SplatfactoBackend
 from .torch_gs_backend import TorchGaussianSplattingBackend
 from .viewer import write_html_viewer
 from .types import PipelineConfig
@@ -27,19 +28,21 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-splats", type=int, default=250_000, help="Hard cap on generated splats.")
     parser.add_argument(
         "--backend",
-        default="torch-gs",
-        choices=["torch-gs", "opencv-sfm", "colmap", "heuristic"],
+        default="splatfacto",
+        choices=["splatfacto", "torch-gs", "opencv-sfm", "colmap", "heuristic"],
         help=(
-            "Reconstruction backend. 'torch-gs' trains Gaussian Splatting primitives, "
-            "'opencv-sfm' is local SfM initialization, "
-            "'colmap' uses external COLMAP, and 'heuristic' is only for offline demos."
+            "Reconstruction backend. 'splatfacto' (default) delegates 3DGS training to "
+            "nerfstudio + gsplat — requires CUDA GPU. 'torch-gs/opencv-sfm/colmap' are "
+            "legacy local backends. 'heuristic' is for offline pipeline checks only."
         ),
     )
-    parser.add_argument("--gs-steps", type=int, default=180, help="Gaussian Splatting optimization steps.")
-    parser.add_argument("--gs-render-side", type=int, default=160, help="Training render size for the longest image side.")
-    parser.add_argument("--gs-lr", type=float, default=0.025, help="Gaussian Splatting optimizer learning rate.")
-    parser.add_argument("--colmap-path", default="colmap", help="Path to colmap executable.")
-    parser.add_argument("--colmap-use-gpu", action="store_true", help="Enable COLMAP GPU SIFT if available.")
+    parser.add_argument("--ns-max-iterations", type=int, default=7000, help="splatfacto training iterations.")
+    parser.add_argument("--ns-target-frames", type=int, default=None, help="Frame count target passed to ns-process-data.")
+    parser.add_argument("--gs-steps", type=int, default=180, help="(legacy torch-gs) optimization steps.")
+    parser.add_argument("--gs-render-side", type=int, default=160, help="(legacy torch-gs) training render size for the longest image side.")
+    parser.add_argument("--gs-lr", type=float, default=0.025, help="(legacy torch-gs) optimizer learning rate.")
+    parser.add_argument("--colmap-path", default="colmap", help="Path to colmap executable (legacy colmap backend).")
+    parser.add_argument("--colmap-use-gpu", action="store_true", help="Enable COLMAP GPU SIFT if available (legacy colmap backend).")
     parser.add_argument(
         "--device-profile",
         default="wheelchair",
@@ -62,7 +65,12 @@ def main(argv: list[str] | None = None) -> int:
         device_profile=args.device_profile,
         scene_name=args.scene_name,
     )
-    if args.backend == "torch-gs":
+    if args.backend == "splatfacto":
+        backend = SplatfactoBackend(
+            max_iterations=args.ns_max_iterations,
+            num_target_frames=args.ns_target_frames,
+        )
+    elif args.backend == "torch-gs":
         backend = TorchGaussianSplattingBackend(
             train_steps=args.gs_steps,
             render_side=args.gs_render_side,

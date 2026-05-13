@@ -26,12 +26,12 @@ Install a real Nerfstudio/Splatfacto environment first.
 
 Recommended WSL/Linux setup:
 
-  conda create --name nerfstudio -y python=3.8
+  conda create --name nerfstudio -y python=3.10
   conda activate nerfstudio
   python -m pip install --upgrade pip
-  pip install torch==2.1.2+cu118 torchvision==0.16.2+cu118 --extra-index-url https://download.pytorch.org/whl/cu118
-  conda install -c "nvidia/label/cuda-11.8.0" cuda-toolkit
-  pip install ninja git+https://github.com/NVlabs/tiny-cuda-nn/#subdirectory=bindings/torch
+  # RTX 50 시리즈 (Blackwell, sm_120) 는 cu128 빌드 필요
+  # RTX 40/30 시리즈는 cu121 또는 cu128 둘 다 OK
+  pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
   pip install nerfstudio
   ns-install-cli
 

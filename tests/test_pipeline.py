@@ -12,6 +12,10 @@ from pathfree_gs.opencv_sfm_backend import OpenCvSfMGaussianBackend
 from pathfree_gs.image_io import write_ppm
 from pathfree_gs.pipeline import CapturePipeline
 from pathfree_gs.splat import write_3dgs_ply
+from pathfree_gs.splatfacto_backend import (
+    SplatfactoBackend,
+    _load_splatfacto_ply,
+)
 from pathfree_gs.torch_gs_backend import TorchGaussianSplattingBackend
 from pathfree_gs.types import GaussianCloud, PipelineConfig
 
@@ -81,6 +85,52 @@ class PipelineTest(unittest.TestCase):
         backend = TorchGaussianSplattingBackend(train_steps=1, render_side=32, learning_rate=0.01, device="cpu")
         self.assertEqual(backend.train_steps, 1)
         self.assertEqual(backend.render_side, 32)
+
+    def test_splatfacto_backend_constructs(self) -> None:
+        backend = SplatfactoBackend(max_iterations=1000, num_target_frames=80)
+        self.assertEqual(backend.max_iterations, 1000)
+        self.assertEqual(backend.num_target_frames, 80)
+        # CLI 가 PATH 검사를 build 시점까지 미루는지 확인
+        self.assertIsNone(getattr(backend, "_validated_path", None))
+
+    def test_splatfacto_backend_complains_when_ns_train_missing(self) -> None:
+        backend = SplatfactoBackend(
+            ns_process="definitely-not-on-path-xyz",
+            ns_train="definitely-not-on-path-xyz",
+            ns_export="definitely-not-on-path-xyz",
+        )
+        with TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "ws"
+            frames = []
+            for idx in range(8):
+                image = np.zeros((32, 48, 3), dtype=np.uint8)
+                image[..., idx % 3] = 200
+                from pathfree_gs.types import Frame
+                frames.append(Frame(idx, f"mock_{idx}", image, float(idx) / 24))
+            with self.assertRaises(RuntimeError) as cm:
+                backend.build(frames, [], PipelineConfig(), workspace)
+            self.assertIn("nerfstudio", str(cm.exception).lower())
+
+    def test_splatfacto_ply_loader_round_trip(self) -> None:
+        """SplatfactoBackend 의 PLY loader 가 graphdeco 호환 PLY 를 읽는지 확인."""
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "round.ply"
+            cloud = GaussianCloud(
+                xyz=np.array([[0.1, 0.2, 1.0], [-0.5, 0.0, 2.0]], dtype=np.float32),
+                rgb=np.array([[0.8, 0.2, 0.1], [0.1, 0.5, 0.9]], dtype=np.float32),
+                opacity=np.array([0.7, 0.4], dtype=np.float32),
+                scale=np.array([[0.1, 0.05, 0.2], [0.08, 0.08, 0.08]], dtype=np.float32),
+                rotation=np.array([[1.0, 0.0, 0.0, 0.0], [0.5, 0.5, 0.5, 0.5]], dtype=np.float32),
+            )
+            write_3dgs_ply(path, cloud)
+            loaded = _load_splatfacto_ply(path)
+            self.assertEqual(len(loaded), 2)
+            np.testing.assert_allclose(loaded.xyz, cloud.xyz, atol=1e-4)
+            np.testing.assert_allclose(loaded.rgb, cloud.rgb, atol=1e-3)
+            np.testing.assert_allclose(loaded.scale, cloud.scale, atol=1e-4)
+            # rotation 은 정규화되어 저장되므로 단위 길이 확인
+            norms = np.linalg.norm(loaded.rotation, axis=1)
+            np.testing.assert_allclose(norms, [1.0, 1.0], atol=1e-5)
 
     def test_ply_header_is_graphdeco_compatible(self) -> None:
         with TemporaryDirectory() as tmp:

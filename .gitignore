@@ -1,4 +1,5 @@
 .venv/
+.venv_ns/
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -7,7 +8,10 @@ data/captures/
 !data/
 !data/captures/
 !data/captures/KakaoTalk_20260512_142224547.mp4
+data/nerfstudio/
+data/clusters/
 runs/
+outputs/
 
 .pytest_cache/
 .mypy_cache/
